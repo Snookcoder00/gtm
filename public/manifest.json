@@ -1,0 +1,16 @@
+{
+  "name": "GTM — Plateforme d'Investissement",
+  "short_name": "GTM",
+  "description": "Gagnez vos rêves — Ma première part, c'est de l'investir pour réinvestir.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#051122",
+  "theme_color": "#051122",
+  "icons": [
+    {
+      "src": "/images/gtm-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
