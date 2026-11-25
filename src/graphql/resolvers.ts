@@ -171,15 +171,17 @@ export const resolvers = {
           .order("created_at", { ascending: false }),
         admin
           .from("natcash_deposits")
-          .select("*, client:profiles(*)")
+          .select("*, client:profiles!natcash_deposits_client_id_fkey(*)")
           .order("created_at", { ascending: false }),
         admin
           .from("withdrawal_requests")
-          .select("*, client:profiles(*)")
+          .select("*, client:profiles!withdrawal_requests_client_id_fkey(*)")
           .order("created_at", { ascending: false }),
         admin
           .from("client_credits")
-          .select("*, client:profiles(*), credit_plan:credit_plans(*)")
+          .select(
+            "*, client:profiles!client_credits_client_id_fkey(*), credit_plan:credit_plans(*)"
+          )
           .order("created_at", { ascending: false }),
         admin
           .from("client_savings_subscriptions")
@@ -191,6 +193,13 @@ export const resolvers = {
           .order("created_at", { ascending: false })
           .limit(50),
       ]);
+
+      if (clientsRes.error) throw new GraphQLError(clientsRes.error.message);
+      if (depositsRes.error) throw new GraphQLError(depositsRes.error.message);
+      if (withdrawalsRes.error)
+        throw new GraphQLError(withdrawalsRes.error.message);
+      if (creditsRes.error) throw new GraphQLError(creditsRes.error.message);
+      if (subsRes.error) throw new GraphQLError(subsRes.error.message);
 
       const allDeposits = await Promise.all(
         (depositsRes.data ?? []).map(async (dep) => {
@@ -597,6 +606,17 @@ export const resolvers = {
           .eq("id", sub.id);
       }
 
+      await admin.from("notifications").insert({
+        client_id: dep.client_id,
+        title: args.approve ? "Dépôt NatCash validé" : "Dépôt NatCash rejeté",
+        body: args.approve
+          ? `Votre dépôt de ${dep.amount_htg} goud (Réf: ${dep.transaction_ref}) a été approuvé.`
+          : `Votre dépôt de ${dep.amount_htg} goud a été rejeté. Motif : ${
+              args.adminNote || "Vérifiez votre preuve de paiement."
+            }`,
+        sent_by: adminId,
+      });
+
       return updatedDep;
     },
 
@@ -653,6 +673,15 @@ export const resolvers = {
           .eq("id", w.subscription_id);
       }
 
+      await admin.from("notifications").insert({
+        client_id: w.client_id,
+        title: args.approve ? "Retrait envoyé" : "Demande de retrait rejetée",
+        body: args.approve
+          ? `Votre retrait de ${w.amount_htg} goud via ${w.method} a été envoyé (Réf: ${args.outgoingTxRef}).`
+          : `Votre demande de retrait de ${w.amount_htg} goud a été rejetée.`,
+        sent_by: adminId,
+      });
+
       return updatedW;
     },
 
@@ -681,6 +710,16 @@ export const resolvers = {
         .single();
 
       if (error) throw new GraphQLError(error.message);
+
+      await admin.from("notifications").insert({
+        client_id: data.client_id,
+        title: args.approve ? "Crédit GTM approuvé" : "Demande de crédit rejetée",
+        body: args.approve
+          ? `Votre crédit de ${data.credit_amount_htg} goud via ${data.payout_method} a été approuvé.`
+          : `Votre demande de crédit de ${data.credit_amount_htg} goud a été rejetée.`,
+        sent_by: adminId,
+      });
+
       return data;
     },
 
