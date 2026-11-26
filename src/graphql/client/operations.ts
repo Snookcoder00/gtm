@@ -361,6 +361,12 @@ export const SEND_MESSAGE = gql`
   }
 `;
 
+export const DELETE_MESSAGE = gql`
+  mutation DeleteMessage($messageId: ID!) {
+    deleteMessage(messageId: $messageId)
+  }
+`;
+
 export const MARK_NOTIFICATION_READ = gql`
   mutation MarkNotificationRead($notificationId: ID!) {
     markNotificationRead(notificationId: $notificationId) {

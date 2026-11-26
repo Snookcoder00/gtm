@@ -3,7 +3,7 @@
 import React, { useState, useCallback } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useQuery, useMutation, useLazyQuery } from "@apollo/client";
+import { useQuery, useMutation } from "@apollo/client";
 import {
   Users,
   CheckCircle2,
@@ -36,6 +36,7 @@ import {
   PROCESS_CREDIT_REQUEST,
   SEND_CLIENT_NOTIFICATION,
   SEND_MESSAGE,
+  DELETE_MESSAGE,
   TOGGLE_BLOCK_USER,
   DELETE_USER,
 } from "@/graphql/client/operations";
@@ -44,12 +45,8 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const { data, loading, error, refetch } = useQuery(GET_ADMIN_DASHBOARD, {
     fetchPolicy: "network-only",
+    pollInterval: 5000,
   });
-
-  const [loadClientMessages, { data: msgData }] = useLazyQuery(
-    GET_CLIENT_MESSAGES,
-    { fetchPolicy: "network-only" }
-  );
 
   const adminData = data?.adminDashboard;
   const totalClients = adminData?.total_clients ?? 0;
@@ -61,6 +58,7 @@ export default function AdminDashboardPage() {
   const pendingCredits = adminData?.pending_credits ?? [];
   const allCredits = adminData?.all_credits ?? [];
   const allSubscriptions = adminData?.all_subscriptions ?? [];
+  const recentMessages = adminData?.recent_messages ?? [];
 
   const [activeTab, setActiveTab] = useState<
     "deposits" | "withdrawals" | "credits" | "clients" | "history"
@@ -76,12 +74,22 @@ export default function AdminDashboardPage() {
     text: string;
   } | null>(null);
 
+  const { data: msgData, refetch: refetchMessages } = useQuery(
+    GET_CLIENT_MESSAGES,
+    {
+      variables: { clientId: selectedClientId },
+      skip: !selectedClientId,
+      fetchPolicy: "no-cache",
+      pollInterval: 4000,
+    }
+  );
+
   const handleRealtimeUpdate = useCallback(() => {
     refetch();
     if (selectedClientId) {
-      loadClientMessages({ variables: { clientId: selectedClientId } });
+      refetchMessages();
     }
-  }, [refetch, selectedClientId, loadClientMessages]);
+  }, [refetch, selectedClientId, refetchMessages]);
 
   useGtmRealtime({
     isAdmin: true,
@@ -93,6 +101,7 @@ export default function AdminDashboardPage() {
   const [processCredit] = useMutation(PROCESS_CREDIT_REQUEST);
   const [sendNotif] = useMutation(SEND_CLIENT_NOTIFICATION);
   const [sendMessage] = useMutation(SEND_MESSAGE);
+  const [deleteMessage] = useMutation(DELETE_MESSAGE);
   const [toggleBlockUser] = useMutation(TOGGLE_BLOCK_USER);
   const [deleteUser] = useMutation(DELETE_USER);
 
@@ -233,7 +242,44 @@ export default function AdminDashboardPage() {
 
   const handleSelectClient = (clientId: string) => {
     setSelectedClientId(clientId);
-    loadClientMessages({ variables: { clientId } });
+  };
+
+  const clientMessagesCount = recentMessages.filter(
+    (m: { sender_role: string }) => m.sender_role === "CLIENT"
+  ).length;
+
+  const openAdminMessages = () => {
+    setActiveTab("clients");
+    const latestClientMsg = recentMessages.find(
+      (m: { sender_role: string }) => m.sender_role === "CLIENT"
+    );
+    if (latestClientMsg?.client_id) {
+      setSelectedClientId(latestClientMsg.client_id);
+    } else if (!selectedClientId && clients[0]?.id) {
+      setSelectedClientId(clients[0].id);
+    }
+    setTimeout(() => {
+      document
+        .getElementById("admin-messages-section")
+        ?.scrollIntoView({ behavior: "smooth" });
+    }, 100);
+  };
+
+  const handleDeleteAdminMessage = async (messageId: string) => {
+    setFeedback(null);
+    try {
+      await deleteMessage({ variables: { messageId } });
+      await refetchMessages();
+      await refetch();
+    } catch (e: unknown) {
+      setFeedback({
+        type: "err",
+        text:
+          e instanceof Error
+            ? e.message
+            : "Impossible de supprimer le message.",
+      });
+    }
   };
 
   const handleSendNotif = async (e: React.FormEvent) => {
@@ -265,14 +311,22 @@ export default function AdminDashboardPage() {
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClientId || !chatText.trim()) return;
+    setFeedback(null);
     try {
       await sendMessage({
         variables: { clientId: selectedClientId, content: chatText },
       });
       setChatText("");
-      await loadClientMessages({ variables: { clientId: selectedClientId } });
-    } catch (err) {
-      console.error(err);
+      await refetchMessages();
+      await refetch();
+    } catch (e: unknown) {
+      setFeedback({
+        type: "err",
+        text:
+          e instanceof Error
+            ? e.message
+            : "Impossible d'envoyer la réponse.",
+      });
     }
   };
 
@@ -446,14 +500,29 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Déconnexion</span>
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={openAdminMessages}
+              className="relative inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/15"
+            >
+              <Bell className="h-4 w-4 text-[#EAB308]" />
+              <span>Messages</span>
+              {clientMessagesCount > 0 && (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {clientMessagesCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Déconnexion</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -834,6 +903,11 @@ export default function AdminDashboardPage() {
                         0
                       );
 
+                    const hasClientMsg = recentMessages.some(
+                      (m: { client_id: string; sender_role: string }) =>
+                        m.client_id === c.id && m.sender_role === "CLIENT"
+                    );
+
                     return (
                       <div
                         key={c.id}
@@ -851,6 +925,11 @@ export default function AdminDashboardPage() {
                           <div>
                             <p className="font-bold">
                               {c.full_name}{" "}
+                              {hasClientMsg && (
+                                <span className="ml-1 rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] text-white">
+                                  MSG
+                                </span>
+                              )}
                               {c.is_blocked && (
                                 <span className="ml-1 rounded bg-rose-500 px-1.5 py-0.5 text-[10px] text-white">
                                   BLOQUÉ
@@ -957,44 +1036,65 @@ export default function AdminDashboardPage() {
                     </form>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                  <div
+                    id="admin-messages-section"
+                    className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                  >
                     <h3 className="flex items-center gap-2 font-display text-base font-bold text-[#051122]">
                       <MessageSquare className="h-4 w-4 text-[#0B6E4F]" />
                       Messages avec {selectedClient.full_name}
                     </h3>
 
                     <div className="mt-3 max-h-[260px] space-y-2.5 overflow-y-auto rounded-xl bg-slate-50 p-4">
-                      {(msgData?.clientMessages ?? []).map(
-                        (m: {
-                          id: string;
-                          sender_role: string;
-                          content: string;
-                        }) => {
-                          const isAdminMsg = m.sender_role === "ADMIN";
-                          return (
-                            <div
-                              key={m.id}
-                              className={`flex ${
-                                isAdminMsg ? "justify-end" : "justify-start"
-                              }`}
-                            >
+                      {(msgData?.clientMessages ?? []).length === 0 ? (
+                        <p className="text-center text-xs text-slate-400">
+                          Aucun message dans cette conversation.
+                        </p>
+                      ) : (
+                        (msgData?.clientMessages ?? []).map(
+                          (m: {
+                            id: string;
+                            sender_role: string;
+                            content: string;
+                          }) => {
+                            const isAdminMsg = m.sender_role === "ADMIN";
+                            return (
                               <div
-                                className={`max-w-[80%] rounded-2xl px-4 py-2 text-xs ${
-                                  isAdminMsg
-                                    ? "bg-[#051122] text-white"
-                                    : "bg-white text-slate-800 ring-1 ring-slate-200"
+                                key={m.id}
+                                className={`flex ${
+                                  isAdminMsg ? "justify-end" : "justify-start"
                                 }`}
                               >
-                                <p className="font-bold text-[10px] opacity-75">
-                                  {isAdminMsg
-                                    ? "Admin GTM"
-                                    : selectedClient.full_name}
-                                </p>
-                                <p className="mt-0.5">{m.content}</p>
+                                <div
+                                  className={`max-w-[85%] rounded-2xl px-4 py-2 text-xs ${
+                                    isAdminMsg
+                                      ? "bg-[#051122] text-white"
+                                      : "bg-white text-slate-800 ring-1 ring-slate-200"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-3">
+                                    <p className="font-bold text-[10px] opacity-75">
+                                      {isAdminMsg
+                                        ? "Admin GTM"
+                                        : selectedClient.full_name}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteAdminMessage(m.id)
+                                      }
+                                      className="opacity-60 hover:text-rose-400 hover:opacity-100"
+                                      title="Supprimer ce message"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                  <p className="mt-0.5">{m.content}</p>
+                                </div>
                               </div>
-                            </div>
-                          );
-                        }
+                            );
+                          }
+                        )
                       )}
                     </div>
 

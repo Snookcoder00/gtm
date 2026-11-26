@@ -529,7 +529,51 @@ export const resolvers = {
         .single();
 
       if (error) throw new GraphQLError(error.message);
+
+      // Si l'Admin répond, notifier le client automatiquement
+      if (ctx.userRole === "ADMIN") {
+        await admin.from("notifications").insert({
+          client_id: clientId,
+          title: "Nouveau message de l'administration",
+          body: trimmed.slice(0, 120),
+          sent_by: userId,
+        });
+      }
+
       return data;
+    },
+
+    deleteMessage: async (
+      _: unknown,
+      { messageId }: { messageId: string },
+      ctx: GraphQLContext
+    ) => {
+      const userId = requireAuth(ctx);
+      const admin = createSupabaseAdminClient();
+
+      const { data: msg, error: findErr } = await admin
+        .from("messages")
+        .select("id, client_id")
+        .eq("id", messageId)
+        .single();
+
+      if (findErr || !msg) {
+        throw new GraphQLError("Message introuvable.");
+      }
+
+      if (ctx.userRole !== "ADMIN" && msg.client_id !== userId) {
+        throw new GraphQLError("Vous ne pouvez pas supprimer ce message.", {
+          extensions: { code: "FORBIDDEN" },
+        });
+      }
+
+      const { error } = await admin
+        .from("messages")
+        .delete()
+        .eq("id", messageId);
+
+      if (error) throw new GraphQLError(error.message);
+      return true;
     },
 
     markNotificationRead: async (

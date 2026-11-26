@@ -26,6 +26,7 @@ import {
   History,
   FileSpreadsheet,
   Printer,
+  Trash2,
 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useGtmRealtime } from "@/lib/supabase/realtime";
@@ -37,6 +38,7 @@ import {
   REQUEST_WITHDRAWAL,
   REQUEST_CREDIT,
   SEND_MESSAGE,
+  DELETE_MESSAGE,
   MARK_NOTIFICATION_READ,
 } from "@/graphql/client/operations";
 
@@ -47,6 +49,7 @@ export default function ClientDashboardPage() {
   const router = useRouter();
   const { data, loading, error, refetch } = useQuery(GET_MY_DASHBOARD, {
     fetchPolicy: "network-only",
+    pollInterval: 5000,
   });
 
   const profile = data?.myDashboard?.profile;
@@ -217,6 +220,7 @@ export default function ClientDashboardPage() {
   const [requestCredit, { loading: creditLoading }] =
     useMutation(REQUEST_CREDIT);
   const [sendMessage, { loading: msgLoading }] = useMutation(SEND_MESSAGE);
+  const [deleteMessage] = useMutation(DELETE_MESSAGE);
   const [markNotifRead] = useMutation(MARK_NOTIFICATION_READ);
 
   const handleLogout = async () => {
@@ -376,15 +380,47 @@ export default function ClientDashboardPage() {
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatText.trim() || !profile?.id) return;
+    setFeedback(null);
     try {
       await sendMessage({
         variables: { clientId: profile.id, content: chatText },
       });
       setChatText("");
       await refetch();
-    } catch (err) {
-      console.error(err);
+    } catch (e: unknown) {
+      setFeedback({
+        type: "err",
+        text:
+          e instanceof Error
+            ? e.message
+            : "Impossible d'envoyer le message.",
+      });
     }
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    setFeedback(null);
+    try {
+      await deleteMessage({ variables: { messageId } });
+      await refetch();
+    } catch (e: unknown) {
+      setFeedback({
+        type: "err",
+        text:
+          e instanceof Error
+            ? e.message
+            : "Impossible de supprimer le message.",
+      });
+    }
+  };
+
+  const openMessagesSection = () => {
+    setActiveTab("messages");
+    setTimeout(() => {
+      document
+        .getElementById("messages-section")
+        ?.scrollIntoView({ behavior: "smooth" });
+    }, 80);
   };
 
   const handleExportClientExcel = () => {
@@ -544,7 +580,7 @@ export default function ClientDashboardPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setActiveTab("messages")}
+              onClick={openMessagesSection}
               className="relative inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/15"
             >
               <Bell className="h-4 w-4 text-[#EAB308]" />
@@ -1417,7 +1453,10 @@ export default function ClientDashboardPage() {
 
         {/* ONGLET 5 : MESSAGES & NOTIFICATIONS */}
         {activeTab === "messages" && (
-          <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <div
+            id="messages-section"
+            className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12"
+          >
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
               <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[#051122]">
                 <Bell className="h-5 w-5 text-[#D4A017]" />
@@ -1501,15 +1540,25 @@ export default function ClientDashboardPage() {
                             }`}
                           >
                             <div
-                              className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-xs ${
+                              className={`group relative max-w-[85%] rounded-2xl px-4 py-2.5 text-xs ${
                                 isMe
                                   ? "bg-[#051122] text-white"
                                   : "bg-white text-slate-800 ring-1 ring-slate-200"
                               }`}
                             >
-                              <p className="font-bold text-[10px] opacity-75">
-                                {isMe ? "Vous" : "Administration GTM"}
-                              </p>
+                              <div className="flex items-center justify-between gap-3">
+                                <p className="font-bold text-[10px] opacity-75">
+                                  {isMe ? "Vous" : "Administration GTM"}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMessage(m.id)}
+                                  className="opacity-60 hover:text-rose-400 hover:opacity-100"
+                                  title="Supprimer ce message"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                               <p className="mt-0.5">{m.content}</p>
                             </div>
                           </div>

@@ -211,6 +211,8 @@ export const typeDefs = `#graphql
 
     sendMessage(clientId: ID!, content: String!): Message!
 
+    deleteMessage(messageId: ID!): Boolean!
+
     markNotificationRead(notificationId: ID!): Notification!
 
     validateNatcashDeposit(
